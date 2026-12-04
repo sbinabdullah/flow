@@ -160,6 +160,8 @@ def args_parser():
     parser.add_argument('--pattern', type=str, default='tp', help='clustering based on geo location or tp')
     parser.add_argument('--directory', type=str, default='results/',
                         help='directory to store result')
+    parser.add_argument('--result_json', type=str, default='',
+                        help='optional path to save structured JSON metrics and training history')
     parser.add_argument('--seed', type=int, default=1, help='random seeds')
     parser.add_argument('--shallow', type=str, default='svr', help='shallow algorithms')
 

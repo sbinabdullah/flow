@@ -18,7 +18,7 @@ from collections import defaultdict
 from torch.utils.data import DataLoader
 import os
 import sys
-from sklearn import metrics
+import time
 from scipy.spatial.distance import pdist
 
 from utils.misc import args_parser, avg_dual_att, get_device
@@ -26,6 +26,7 @@ from utils.misc import get_data, process_isolated, get_warm_up_data
 from utils.misc import get_cluster_label, jfi, cv
 from utils.models import LSTM
 from utils.fed_update import LocalUpdate, test_inference
+from utils.metrics import CommTracker, evaluate_predictions, model_num_params, save_run_result
 
 torch.backends.cudnn.deterministic = True
 torch.backends.cudnn.benchmark = False
@@ -93,13 +94,13 @@ def get_warm_model(g_index, save_name):
 
 
 if __name__ == '__main__':
+    start_time = time.time()
     args = args_parser()
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
 
-    if not os.path.isdir(args.directory):
-        os.mkdir(args.directory)
+    os.makedirs(args.directory, exist_ok=True)
 
     data, df_ori, selected_cells, mean, std, lng, lat = get_data(args)
     # print(selected_cells)
@@ -117,6 +118,7 @@ if __name__ == '__main__':
     train, val, test = process_isolated(args, data)
     # get the statistical mean of the traffic data
     df = get_stat_mean(data)
+    stat_profile_values = int(df.size)
     # print(df_mean.head())
     data_dist = pdist(df.values)
     data_jfi = jfi(np.array(data_dist))
@@ -127,6 +129,11 @@ if __name__ == '__main__':
     df['label'] = get_cluster_label(args, df, lng, lat)
 
     global_model = LSTM(args).to(device)
+    n_params = model_num_params(global_model)
+    comm = CommTracker()
+    # One-time augmentation upload: statistical mean profiles + (lng, lat) per base station
+    comm.record_aux((stat_profile_values + len(selected_cells) * 2) * 4)
+
     # use this warm-up model as initialization
     cluster_weights = defaultdict()
 
@@ -138,6 +145,7 @@ if __name__ == '__main__':
             cluster_weights[label] = copy.deepcopy(warm_weights)
     else:
         warm_weights = copy.deepcopy(global_model.state_dict())
+        global_weights = copy.deepcopy(warm_weights)
         for label in df['label'].unique():
             cluster_weights[label] = copy.deepcopy(warm_weights)
 
@@ -145,6 +153,7 @@ if __name__ == '__main__':
     best_val_loss = None
     val_loss = []
     val_acc = []
+    round_losses = []
 
     for epoch in tqdm.tqdm(range(args.epochs)):
         local_weights, local_losses = defaultdict(list), defaultdict(list)
@@ -152,6 +161,7 @@ if __name__ == '__main__':
 
         m = max(int(args.frac * args.bs), 1)
         cell_idx = random.sample(selected_cells, m)
+        comm.record_downlink(n_params, num_clients=m)
 
         avg_loss = 0
         for cell in cell_idx:
@@ -167,6 +177,10 @@ if __name__ == '__main__':
 
             local_weights[group_id].append(copy.deepcopy(w))
             local_losses[group_id].append(copy.deepcopy(loss))
+
+        comm.record_dense_upload(n_params, num_clients=m)
+        comm.end_round()
+        round_losses.append(float(avg_loss / m))
 
         # Update global model
         local_cluster = defaultdict()
@@ -200,19 +214,41 @@ if __name__ == '__main__':
             test_loss_list.append(test_loss)
             test_mse_list.append(test_mse)
 
-    df_pred = pd.DataFrame.from_dict(pred)
-    df_truth = pd.DataFrame.from_dict(truth)
-
-    mse = metrics.mean_squared_error(df_pred.values.ravel(), df_truth.values.ravel())
-    mae = metrics.mean_absolute_error(df_pred.values.ravel(), df_truth.values.ravel())
     nrmse = nrmse / len(selected_cells)
+    eval_metrics = evaluate_predictions(pred, truth, nrmse=nrmse)
+    comm_summary = comm.summary()
+    runtime_sec = time.time() - start_time
+
+    if args.result_json:
+        save_run_result(
+            path=args.result_json,
+            algorithm='FedDA',
+            args=args,
+            device=device,
+            metrics_dict=eval_metrics,
+            comm_summary=comm_summary,
+            history={
+                'round_loss': round_losses,
+                'comm_rounds': comm.round_history,
+            },
+            runtime_sec=runtime_sec,
+            extra={
+                'num_params': n_params,
+                'data_jfi': float(data_jfi),
+                'data_cv': float(data_cv),
+            },
+        )
+
     print(
         'FedDualAtt File: {:}, Type: {:}, BS: {:}, frac: {:.2f}, Cluster: {:}, rho: '
         '{:.2f}, epsilon: {:.2f}, seed: {:}, lb: {:}, le: {:}, close: {:}, period: {:}, hidden: {:}, layers: {:},'
         ' lr: {:.4f}, w_lr: {:.4f}, '
-        'MSE: {:.4f}, MAE: {:.4f}, NRMSE: {:.4f}'.format(
+        'MSE: {:.4f}, RMSE: {:.4f}, MAE: {:.4f}, NRMSE: {:.4f}, R2: {:.4f}, '
+        'UplinkMB: {:.2f}, TotalMB: {:.2f}'.format(
             args.file, args.type, args.bs, args.frac,
             args.cluster, args.rho, args.epsilon,
             args.seed, args.local_bs, args.local_epoch, args.close_size, args.period_size,
             args.hidden_dim, args.phi, args.lr, args.w_lr,
-            mse, mae, nrmse))
+            eval_metrics['mse'], eval_metrics['rmse'], eval_metrics['mae'],
+            eval_metrics['nrmse'], eval_metrics['r2'],
+            comm_summary['uplink_plus_aux_mb'], comm_summary['total_mb']))
