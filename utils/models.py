@@ -61,3 +61,21 @@ class LSTM(nn.Module):
         return y_pred
 
 
+class TrafficMLP(nn.Module):
+    """Three-layer MLP (p -> 128 -> 128 -> out_dim) from FedGCC Section V-C."""
+
+    def __init__(self, input_dim: int = 6, hidden_dim: int = 128, out_dim: int = 1):
+        super(TrafficMLP, self).__init__()
+        self.net = nn.Sequential(
+            nn.Linear(input_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, out_dim),
+        )
+
+    def forward(self, x):
+        return self.net(x)
+
+
+

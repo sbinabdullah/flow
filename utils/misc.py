@@ -411,6 +411,32 @@ def process_isolated(args, dataset):
     return train, val, test
 
 
+def process_sliding_window(dataset, window_size: int = 6, test_days: int = 7, out_dim: int = 1):
+    """Build per-cell sliding-window (X, y) splits for FedGCC / MLP models.
+
+    Matches Section V-C of FedGCC: first 7 weeks (when total=8 weeks and test_days=7)
+    are used for training and the remaining 7 days for testing.
+    """
+    train, test = {}, {}
+    test_len = test_days * 24
+
+    for col in dataset.columns:
+        series = dataset[col].values.astype(np.float32)
+        x_list, y_list = [], []
+        for idx in range(window_size, len(series) - out_dim + 1):
+            x_list.append(series[idx - window_size:idx])
+            y_list.append(series[idx:idx + out_dim])
+
+        x_arr = np.asarray(x_list, dtype=np.float32)
+        y_arr = np.asarray(y_list, dtype=np.float32)
+
+        train_len = len(x_arr) - test_len
+        train[col] = (x_arr[:train_len], y_arr[:train_len])
+        test[col] = (x_arr[-test_len:], y_arr[-test_len:])
+
+    return train, test
+
+
 def average_weights(w):
     """
     return the averaged weights of local model
