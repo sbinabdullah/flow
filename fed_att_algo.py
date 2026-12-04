@@ -19,11 +19,10 @@ import os
 import sys
 from sklearn import metrics
 
-sys.path.append('../')
-from DualFedAtt.utils.misc import args_parser, average_weights_att
-from DualFedAtt.utils.misc import get_data, process_isolated
-from DualFedAtt.utils.models import LSTM
-from DualFedAtt.utils.fed_update import LocalUpdate, test_inference
+from utils.misc import args_parser, average_weights_att, get_device
+from utils.misc import get_data, process_isolated
+from utils.models import LSTM
+from utils.fed_update import LocalUpdate, test_inference
 
 torch.backends.cudnn.deterministic = True
 torch.backends.cudnn.benchmark = False
@@ -38,7 +37,7 @@ if __name__ == '__main__':
         os.mkdir(args.directory)
 
     data, df_ori, selected_cells, mean, std, lng, lat = get_data(args)
-    device = 'cuda' if args.gpu else 'cpu'
+    device = get_device(args)
     # print(selected_cells)
 
     parameter_list = 'FedAtt-Data-{:}-type-{:}-'.format(args.file, args.type)

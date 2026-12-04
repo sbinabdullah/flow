@@ -9,7 +9,7 @@
 """
 import torch
 from torch import nn
-from torch.autograd import Variable
+from utils.misc import get_device
 
 
 class WeightLayer(nn.Module):
@@ -30,7 +30,7 @@ class LSTM(nn.Module):
         self.num_layers = args.num_layers
         self.close_size = args.close_size
         self.period_size = args.period_size
-        self.device = 'cuda' if args.gpu else 'cpu'
+        self.device = get_device(args)
 
         self.lstm_close = nn.LSTM(input_size=self.input_dim, hidden_size=self.hidden_dim, num_layers=self.num_layers,
                                   batch_first=True, dropout=0.2)
@@ -44,8 +44,8 @@ class LSTM(nn.Module):
 
     def forward(self, xc, xp=None):
         bz = xc.size(0)
-        h0 = Variable(torch.zeros(self.num_layers * 1, bz, self.hidden_dim)).to(self.device)
-        c0 = Variable(torch.zeros(self.num_layers * 1, bz, self.hidden_dim)).to(self.device)
+        h0 = torch.zeros(self.num_layers * 1, bz, self.hidden_dim, device=self.device)
+        c0 = torch.zeros(self.num_layers * 1, bz, self.hidden_dim, device=self.device)
 
         self.lstm_close.flatten_parameters()
         self.lstm_period.flatten_parameters()

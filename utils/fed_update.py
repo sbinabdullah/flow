@@ -12,6 +12,7 @@ from torch import nn
 from torch.utils.data import DataLoader
 import numpy as np
 from sklearn import metrics
+from utils.misc import get_device
 
 torch.manual_seed(2020)
 np.random.seed(2020)
@@ -22,7 +23,7 @@ class LocalUpdate(object):
         self.args = args
         self.train_loader = self.process_data(train)
         self.test_loader = self.process_data(test)
-        self.device = 'cuda' if args.gpu else 'cpu'
+        self.device = get_device(args)
         self.criterion = nn.MSELoss().to(self.device)
 
     def process_data(self, dataset):
@@ -67,7 +68,7 @@ class LocalUpdate(object):
 def test_inference(args, model, dataset):
     model.eval()
     loss, mse = 0.0, 0.0
-    device = 'cuda' if args.gpu else 'cpu'
+    device = get_device(args)
     criterion = nn.MSELoss().to(device)
     data_loader = DataLoader(list(zip(*dataset)), batch_size=args.local_bs, shuffle=False)
     pred_list, truth_list = [], []

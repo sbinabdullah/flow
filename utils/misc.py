@@ -126,8 +126,14 @@ def args_parser():
                         help='learning rate of NN')
     parser.add_argument('--opt', type=str, default='sgd', help='optimization techniques')
     parser.add_argument('--momentum', type=float, default=0.9, help='momentum')
-    parser.add_argument('--gpu', action='store_true', default=True,
-                        help='Use CUDA for training')
+    parser.add_argument('--gpu', dest='gpu', action='store_true',
+                        help='Use GPU (CUDA or Apple MPS) for training when available')
+    parser.add_argument('--no_gpu', dest='gpu', action='store_false',
+                        help='Disable GPU acceleration and use CPU')
+    parser.set_defaults(gpu=True)
+    parser.add_argument('--device', type=str, default='auto',
+                        choices=['auto', 'cuda', 'mps', 'cpu'],
+                        help='Compute device (auto selects cuda -> mps -> cpu)')
 
     # Centralized and Isolated Neural Network parameters
     parser.add_argument('--batch_size', type=int, default=64,
@@ -159,6 +165,23 @@ def args_parser():
 
     args = parser.parse_args()
     return args
+
+
+def get_device(args):
+    requested = getattr(args, 'device', 'auto')
+    if requested != 'auto':
+        if requested == 'cuda' and not torch.cuda.is_available():
+            raise RuntimeError('CUDA was requested (--device cuda), but CUDA is not available.')
+        if requested == 'mps' and not (hasattr(torch.backends, 'mps') and torch.backends.mps.is_available()):
+            raise RuntimeError('MPS was requested (--device mps), but MPS is not available.')
+        return requested
+    if not getattr(args, 'gpu', True):
+        return 'cpu'
+    if torch.cuda.is_available():
+        return 'cuda'
+    if hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
+        return 'mps'
+    return 'cpu'
 
 
 def get_data(args):
@@ -413,7 +436,7 @@ def average_weights_att(w_clients, w_server, epsilon=1.0):
             att[k][i] = torch.from_numpy(np.array(linalg.norm(w_server[k].cpu() - w_clients[i][k].cpu())))
 
     for k in w_next.keys():
-        att[k] = F.softmax(att[k], dim=0)
+        att[k] = F.softmax(att[k], dim=0).to(device=w_server[k].device, dtype=w_server[k].dtype)
 
     for k in w_next.keys():
         att_weight = torch.zeros_like(w_server[k])
@@ -437,14 +460,14 @@ def avg_dual_att(w_clients, w_server, warm_server, epsilon=1.0, rho=0.1):
         for i in range(0, len(w_clients)):
             att[k][i] = torch.from_numpy(np.array(linalg.norm(w_server[k].cpu() - w_clients[i][k].cpu())))
         sw_diff = w_server[k].cpu() - warm_server[k].cpu()
-        att_warm[k] = torch.FloatTensor(np.array(linalg.norm(sw_diff)))
+        att_warm[k] = float(linalg.norm(sw_diff))
 
-    warm_tensor = torch.FloatTensor([v for k, v in att_warm.items()])
+    warm_tensor = torch.tensor([v for k, v in att_warm.items()], dtype=torch.float32)
     layer_w = F.softmax(warm_tensor, dim=0)
 
     for i, k in enumerate(w_next.keys()):
-        att[k] = F.softmax(att[k], dim=0)
-        att_warm[k] = layer_w[i]
+        att[k] = F.softmax(att[k], dim=0).to(device=w_server[k].device, dtype=w_server[k].dtype)
+        att_warm[k] = layer_w[i].to(device=w_server[k].device, dtype=w_server[k].dtype)
 
     for k in w_next.keys():
         att_weight = torch.zeros_like(w_server[k])

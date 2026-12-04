@@ -21,12 +21,11 @@ import sys
 from sklearn import metrics
 from scipy.spatial.distance import pdist
 
-sys.path.append('../')
-from DualFedAtt.utils.misc import args_parser, avg_dual_att
-from DualFedAtt.utils.misc import get_data, process_isolated, get_warm_up_data
-from DualFedAtt.utils.misc import get_cluster_label, jfi, cv
-from DualFedAtt.utils.models import LSTM
-from DualFedAtt.utils.fed_update import LocalUpdate, test_inference
+from utils.misc import args_parser, avg_dual_att, get_device
+from utils.misc import get_data, process_isolated, get_warm_up_data
+from utils.misc import get_cluster_label, jfi, cv
+from utils.models import LSTM
+from utils.fed_update import LocalUpdate, test_inference
 
 torch.backends.cudnn.deterministic = True
 torch.backends.cudnn.benchmark = False
@@ -34,7 +33,7 @@ torch.backends.cudnn.benchmark = False
 
 def get_stat_mean(d):
     d = d.iloc[:-24 * args.test_days, :]
-    df_avg = d.groupby([d.index.week, d.index.hour]).mean().reset_index().iloc[:, 2:]
+    df_avg = d.groupby([d.index.isocalendar().week, d.index.hour]).mean().reset_index().iloc[:, 2:]
     df_avg = (df_avg - df_avg.mean()) / df_avg.std()
     return copy.deepcopy(df_avg.T)
 
@@ -84,7 +83,7 @@ def get_warm_model(g_index, save_name):
             model.zero_grad()
             pred = model(xc, xp)
             loss = warm_criterion(y, pred)
-            warm_epoch_loss.append(loss)
+            warm_epoch_loss.append(loss.item())
             loss.backward()
             warm_opt.step()
 
@@ -104,7 +103,7 @@ if __name__ == '__main__':
 
     data, df_ori, selected_cells, mean, std, lng, lat = get_data(args)
     # print(selected_cells)
-    device = 'cuda' if args.gpu else 'cpu'
+    device = get_device(args)
 
     parameter_list = 'FedDualAtt-data-{:}-type-{:}-'.format(args.file, args.type)
     parameter_list += 'rho-{:.3f}-cluster-{:}-lr-{:.4f}-'.format(args.rho, args.cluster, args.lr)

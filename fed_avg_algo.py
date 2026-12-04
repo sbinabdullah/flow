@@ -16,11 +16,10 @@ import pandas as pd
 import sys
 import random
 
-sys.path.append('../')
-from DualFedAtt.utils.misc import args_parser, average_weights
-from DualFedAtt.utils.misc import get_data, process_isolated
-from DualFedAtt.utils.models import LSTM
-from DualFedAtt.utils.fed_update import LocalUpdate, test_inference
+from utils.misc import args_parser, average_weights, get_device
+from utils.misc import get_data, process_isolated
+from utils.models import LSTM
+from utils.fed_update import LocalUpdate, test_inference
 from sklearn import metrics
 
 torch.backends.cudnn.deterministic = True
@@ -32,7 +31,7 @@ if __name__ == '__main__':
     np.random.seed(args.seed)
     data, _, selected_cells, mean, std, _, _ = get_data(args)
 
-    device = 'cuda' if args.gpu else 'cpu'
+    device = get_device(args)
     # print(selected_cells)
 
     parameter_list = 'FedAvg-data-{:}-type-{:}-'.format(args.file, args.type)
