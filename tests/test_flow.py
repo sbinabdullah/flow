@@ -77,6 +77,31 @@ class TestFLOWModules(unittest.TestCase):
         load_flat_params_(model, w_shifted, trainable_only=True)
         self.assertTrue(torch.allclose(flatten_params(model, trainable_only=True), w_shifted))
 
+    def test_flow_fedgcc_lora_compression_and_correlation(self):
+        """Verify Top-gamma sparsification + error feedback + correlation on FLOW trainable params."""
+        from utils.compression import correlation_aggregate, top_k_sparsify
+
+        model = FLOWModel(backbone='mock', l_hist=96, horizon=24, patch_len=16, stride=8, d_model=32, lora_r=4)
+        w0 = flatten_params(model, trainable_only=True)
+        d = w0.numel()
+
+        torch.manual_seed(42)
+        e_states = [torch.zeros(d) for _ in range(4)]
+        raw_grads = [torch.randn(d) * 0.01 for _ in range(4)]
+        sparse_grads = []
+        for i, g in enumerate(raw_grads):
+            u = e_states[i] + g
+            q, nnz = top_k_sparsify(u, ratio=0.01)
+            self.assertEqual(nnz, max(1, int(d * 0.01)))
+            e_states[i] = u - q
+            self.assertTrue(torch.allclose(q + e_states[i], u, atol=1e-6))
+            sparse_grads.append(q)
+
+        g_agg, corr = correlation_aggregate(sparse_grads, strategy='k-relevant', k=2)
+        self.assertEqual(g_agg.shape, w0.shape)
+        self.assertEqual(tuple(corr.shape), (4, 4))
+        self.assertFalse(torch.isnan(g_agg).any().item())
+
     def test_dlinear_shape_and_step(self):
         model = DLinear(l_hist=96, horizon=24)
         x = torch.randn(8, 96)
