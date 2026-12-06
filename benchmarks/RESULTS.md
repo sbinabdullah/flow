@@ -75,6 +75,8 @@ Reproduces the paper's headline gains (up to ~10% on Milano and 30% on Trentino)
 | `--no_lora` (frozen backbone) | 0.2727 | 0.3781 | 0.6271 | **+15.6% worse** |
 | `--no_prompt` (no structured prompt) | 0.2767 | 0.3758 | 0.6217 | **+17.3% worse** |
 
+![FLOW Reproduction and Ablation](../assets/flow_benchmarks_ablation.png)
+
 ---
 
 ## Phase 4A — Extension: FLOW + FedGCC (Sparse, Correlation-Driven Federated LoRA)

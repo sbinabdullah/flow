@@ -69,7 +69,35 @@ Full tables, ablations, CSVs, and convergence/sensitivity plots are collated in 
 | :--- | :--- | :--- | :--- |
 | **Phase 1: FedDA** (`fed_dual_att.py`) | Milano / Trentino | `-6.1%` to `-8.6%` MSE on Milano; `-12.7%` to **`-30.0%`** MSE on Trentino vs. `FedAvg` | Up to 10% (Milano) / 30% (Trentino) |
 | **Phase 2: FedGCC** (`fed_gcc_algo.py`) | Milano / Trentino | **50×** uplink cut (`133.8 → 2.67 MB`) at $\gamma=0.01$ matching `FedAvg`; **-10.5% MSE** on Trentino at $\gamma=0.10$ (`5×` less uplink) | Up to 1–2 orders of magnitude uplink savings |
-| **Phase 3: FLOW** (`flow/train_flow.py`) | Milano (50 BS, 96h→24h) | `FLOW(BERT)` **MSE `0.2320`** (`MAE 0.3375`); `FLOW(GPT-2)` **MSE `0.2405`** (`MAE 0.3460`); removing LoRA/prompt hurts MSE by `+15.6%`/`+17.3%` | Table I: BERT `0.238` (`0.343`), GPT-2 `0.254` (`0.355`) |
+| **Phase 3: FLOW** (`flow/train_flow.py`) | Milano (50 BS, 96h→24h) | `FLOW(BERT)` **MSE `0.2320`** (`MAE 0.3375`); `FLOW(GPT-2)` **MSE `0.2405`** (`MAE 0.3460`); removing LoRA/prompt hurts MSE by `+15.7%`/`+17.4%` | Table I: BERT `0.238` (`0.343`), GPT-2 `0.254` (`0.355`) |
+
+![FLOW Reproduction and Ablation](./assets/flow_benchmarks_ablation.png)
+
+---
+
+## Reproducibility Notes & Documented Defaults
+
+- **FLOW paper-omitted hyperparameters:** The ICCT 2025 paper omits exact values for patch length $L_{\text{patch}}$, stride $s$, convolutional width $d_{\text{model}}$, local learning rate, and the verbatim prompt string. We adopt `patch_len=16`, `stride=8`, `d_model=128`, `lr=1e-3`, `eta_global=1.0`, and a compact `[DATA]/[TASK]/[STATS]` prompt template (~50 tokens)—validated as the best configuration in our 6-run ablation above.
+- **FedGCC dataset granularity alignment:** The TCCN 2025 paper aggregated 10-minute CDRs into SCUs (88 Milan / 223 Trentino). For continuity across all four phases, our FedGCC suite evaluates on the exact same hourly cell-level `milano.h5` / `trento.h5` 7-week/1-week splits using the paper's 3-layer MLP (`p=6 → 128 → 128 → 1`) and Algorithm 1 updates.
+- **FedGCC stability notes:** Local updates accumulate unscaled pseudo-gradients $g_t^m = (w_t - w_{t,\tau}^m)/\epsilon$ so error feedback ($e_t^m$) and gradient tracking ($h_t^m$) stay invariant across LR decay milestones `[100, 150]`, and `k-relevant` / `delta-threshold` neighbor weights are normalized so all three aggregation rules share the same effective server step size $\eta = 1.0$.
+
+---
+
+## Repository Layout
+
+```text
+├── fed_avg_algo.py             # FedAvg baseline (LSTM)
+├── fed_att_algo.py             # FedAtt baseline (LSTM)
+├── fed_dual_att.py             # FedDA (INFOCOM 2021)
+├── fed_prox_algo.py            # FedAvg / FedProx / FedAtt baselines on shared TrafficMLP
+├── fed_gcc_algo.py             # FedGCC (IEEE TCCN 2025): Top-γ + EF + GT + Pearson correlation
+├── flow/                       # FLOW (IEEE ICCT 2025): ModalAlignment, Prompts, LoRA, DLinear
+├── utils/                      # misc.py, models.py, fed_update.py, metrics.py, compression.py
+├── scripts/                    # Local runners & figure generators (baselines, FedGCC, FLOW, 4A)
+├── tests/                      # 12 unit tests covering FedGCC math & FLOW/LoRA pipelines
+├── benchmarks/                 # Collated CSV tables and RESULTS.md
+└── assets/                     # Generated trade-off, convergence, and ablation figures
+```
 
 ---
 
